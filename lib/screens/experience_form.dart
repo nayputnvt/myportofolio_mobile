@@ -1,7 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:myportofolio_mobile/models/experience.dart';
+import 'package:myportofolio_mobile/services/api_client.dart';
+import 'package:myportofolio_mobile/services/auth_state.dart';
+import 'package:myportofolio_mobile/widgets/auth_guard.dart';
 import 'package:myportofolio_mobile/widgets/left_drawer.dart';
+import 'package:provider/provider.dart';
 
-// halaman formulir untuk menambahkan riwayat pengalaman baru
+// halaman formulir untuk menambahkan riwayat pengalaman baru ke backend django
 class ExperienceFormPage extends StatefulWidget {
   const ExperienceFormPage({super.key});
 
@@ -15,19 +20,141 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
 
   // variabel penampung data isian pengguna
   String _title = "";
-  String _category = "Internship";
+  String _category = "internship";
   String _description = "";
   String _thumbnail = "";
+  bool _isSubmitting = false;
 
-  // daftar pilihan kategori pengalaman sesuai model
-  final List<String> _categories = [
-    'Internship',
-    'Research',
-    'Volunteer',
-    'Part-Time',
-    'Full-Time',
-    'Freelance',
+  // daftar pilihan kategori pengalaman sesuai model django rest framework
+  final List<Map<String, String>> _categories = const [
+    {'value': 'internship', 'label': 'Internship'},
+    {'value': 'research', 'label': 'Research'},
+    {'value': 'volunteer', 'label': 'Volunteer'},
+    {'value': 'part-time', 'label': 'Part-Time'},
+    {'value': 'full-time', 'label': 'Full-Time'},
+    {'value': 'freelance', 'label': 'Freelance'},
   ];
+
+  Future<void> _submit() async {
+    // validasi seluruh input pada form
+    if (!_formKey.currentState!.validate()) return;
+
+    // pastikan pengguna sudah login sebelum mengirim data pengalaman baru
+    final ok = await ensureLoggedIn(context);
+    if (!ok || !mounted) return;
+
+    final token = context.read<AuthState>().token;
+    if (token == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Sesi telah berakhir, silakan login kembali.'),
+          ),
+        );
+      return;
+    }
+
+    setState(() {
+      _isSubmitting = true;
+    });
+
+    final newExperience = Experience(
+      title: _title.trim(),
+      category: _category,
+      description: _description.trim(),
+      thumbnail: _thumbnail.trim(),
+    );
+
+    try {
+      final created = await context.read<ApiClient>().createExperience(
+        newExperience,
+        token: token,
+      );
+
+      if (!mounted) return;
+
+      // menampilkan pop-up dialog ringkasan data pengalaman yang berhasil dibuat
+      await showDialog(
+        context: context,
+        builder: (context) {
+          final displayCat = created.categoryDisplay.isNotEmpty
+              ? created.categoryDisplay
+              : created.category;
+
+          return AlertDialog(
+            title: const Text('Pengalaman berhasil ditambahkan!'),
+            content: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Judul: ${created.title}'),
+                  Text('Kategori: $displayCat'),
+                  Text('Deskripsi: ${created.description}'),
+                  if (created.thumbnail.isNotEmpty)
+                    Text('Thumbnail: ${created.thumbnail}'),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                child: const Text('OK'),
+                onPressed: () {
+                  Navigator.pop(context);
+                },
+              ),
+            ],
+          );
+        },
+      );
+
+      if (!mounted) return;
+      _formKey.currentState!.reset();
+      setState(() {
+        _title = "";
+        _category = "internship";
+        _description = "";
+        _thumbnail = "";
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.statusCode == 401) {
+        // jika token kadaluarsa atau tidak valid, logout dan minta login ulang
+        await context.read<AuthState>().logout();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Autentikasi gagal (401), silakan login ulang.'),
+            ),
+          );
+      } else {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                'Gagal menambahkan pengalaman (${e.statusCode}): ${e.message}',
+              ),
+            ),
+          );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('Terjadi kesalahan: $e')));
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -85,16 +212,18 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
                       borderRadius: BorderRadius.circular(8.0),
                     ),
                   ),
-                  items: _categories.map((String category) {
+                  items: _categories.map((cat) {
                     return DropdownMenuItem<String>(
-                      value: category,
-                      child: Text(category),
+                      value: cat['value']!,
+                      child: Text(cat['label']!),
                     );
                   }).toList(),
                   onChanged: (String? newValue) {
-                    setState(() {
-                      _category = newValue!;
-                    });
+                    if (newValue != null) {
+                      setState(() {
+                        _category = newValue;
+                      });
+                    }
                   },
                 ),
               ),
@@ -132,7 +261,7 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
                   keyboardType: TextInputType.url,
                   decoration: InputDecoration(
                     hintText: "Tautan Thumbnail / Portofolio",
-                    labelText: "Tautan Thumbnail",
+                    labelText: "Tautan Thumbnail (Opsional)",
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(8.0),
                     ),
@@ -142,12 +271,22 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
                       _thumbnail = value ?? "";
                     });
                   },
+                  validator: (String? value) {
+                    if (value != null && value.trim().isNotEmpty) {
+                      final uri = Uri.tryParse(value.trim());
+                      if (uri == null ||
+                          (!uri.isScheme('http') && !uri.isScheme('https'))) {
+                        return "Format URL harus diawali http:// atau https://";
+                      }
+                    }
+                    return null;
+                  },
                 ),
               ),
 
               const SizedBox(height: 24),
 
-              // tombol simpan pengalaman dengan validasi form
+              // tombol simpan pengalaman dengan validasi form dan loading state
               Center(
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
@@ -160,57 +299,24 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
                       borderRadius: BorderRadius.circular(8),
                     ),
                   ),
-                  onPressed: () {
-                    // validasi input field
-                    if (_formKey.currentState!.validate()) {
-                      // menampilkan pop-up dialog ringkasan data pengalaman
-                      showDialog(
-                        context: context,
-                        builder: (context) {
-                          return AlertDialog(
-                            title: const Text(
-                              'Pengalaman berhasil ditambahkan!',
-                            ),
-                            content: SingleChildScrollView(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text('Judul: $_title'),
-                                  Text('Kategori: $_category'),
-                                  Text('Deskripsi: $_description'),
-                                  Text('Thumbnail: $_thumbnail'),
-                                ],
-                              ),
-                            ),
-                            actions: [
-                              TextButton(
-                                child: const Text('OK'),
-                                onPressed: () {
-                                  Navigator.pop(context);
-                                  _formKey.currentState!.reset();
-                                  setState(() {
-                                    _title = "";
-                                    _category = "Internship";
-                                    _description = "";
-                                    _thumbnail = "";
-                                  });
-                                },
-                              ),
-                            ],
-                          );
-                        },
-                      );
-                    }
-                  },
-                  child: const Text(
-                    'Save',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                    ),
-                  ),
+                  onPressed: _isSubmitting ? null : _submit,
+                  child: _isSubmitting
+                      ? const SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text(
+                          'Save',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                          ),
+                        ),
                 ),
               ),
             ],
