@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:myportofolio_mobile/screens/experience_form.dart';
+import 'package:myportofolio_mobile/screens/experience_list_screen.dart';
 import 'package:myportofolio_mobile/screens/login_screen.dart';
 import 'package:myportofolio_mobile/screens/menu.dart';
 import 'package:myportofolio_mobile/screens/project_form.dart';
@@ -84,11 +85,26 @@ class LeftDrawer extends StatelessWidget {
               );
             },
           ),
-          // menu navigasi menuju form tambah pengalaman
+          // menu navigasi menuju daftar pengalaman dari backend
+          ListTile(
+            leading: const Icon(Icons.work_history_outlined),
+            title: const Text('Daftar Pengalaman'),
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const ExperienceListScreen(),
+                ),
+              );
+            },
+          ),
+          // menu navigasi menuju form tambah pengalaman dengan proteksi login
           ListTile(
             leading: const Icon(Icons.work_outline),
             title: const Text('Tambah Pengalaman'),
-            onTap: () {
+            onTap: () async {
+              final ok = await ensureLoggedIn(context);
+              if (!ok || !context.mounted) return;
               Navigator.push(
                 context,
                 MaterialPageRoute(

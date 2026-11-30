@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:myportofolio_mobile/screens/experience_form.dart';
+import 'package:myportofolio_mobile/screens/experience_list_screen.dart';
 import 'package:myportofolio_mobile/screens/menu.dart';
 import 'package:myportofolio_mobile/screens/project_form.dart';
 import 'package:myportofolio_mobile/screens/project_list_screen.dart';
@@ -37,8 +38,18 @@ class ItemCard extends StatelessWidget {
               context,
               MaterialPageRoute(builder: (context) => const ProjectFormPage()),
             );
+          } else if (item.name == "Lihat Pengalaman") {
+            // navigasi ke layar daftar pengalaman dari backend
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => const ExperienceListScreen(),
+              ),
+            );
           } else if (item.name == "Tambah Pengalaman") {
-            // navigasi ke halaman form tambah pengalaman
+            // pastikan pengguna telah terautentikasi sebelum membuka form pengalaman
+            final ok = await ensureLoggedIn(context);
+            if (!ok || !context.mounted) return;
             Navigator.push(
               context,
               MaterialPageRoute(
@@ -63,7 +74,7 @@ class ItemCard extends StatelessWidget {
                 );
             }
           } else {
-            // memunculkan snackbar interaktif untuk tombol lainnya
+            // memunculin snackbar interaktif untuk tombol lainnya
             ScaffoldMessenger.of(context)
               ..hideCurrentSnackBar()
               ..showSnackBar(
